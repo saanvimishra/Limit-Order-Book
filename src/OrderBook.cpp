@@ -1,8 +1,94 @@
 #include "OrderBook.h"
+#include <algorithm>
 #include <iostream>
 #include <iomanip>
 
 using namespace std;
+
+vector<Trade> OrderBook::process_order(Order order) {
+    vector<Trade> trades;
+
+    // Check if the order is already filled or exists in the order map
+    if (order.is_filled() || order_map.find(order.id) != order_map.end()) {
+        return trades;
+    }
+
+    if (order.intent == Intent::Buy){
+        // match against the lowest asks
+        while(!order.is_filled() && !asks.empty()) {
+            auto best_ask_iter = asks.begin();
+            uint32_t ask_price = best_ask_iter->first;
+
+            if (order.type == OrderType::Limit && order.price_cents < ask_price) {
+                break; // limit buy order cannot match with higher ask price
+            }
+
+            PriceLevel& level = best_ask_iter->second;
+            Order& ask_order = level.front();
+
+            uint32_t trade_quantity = min(order.open_quantity, ask_order.open_quantity);
+
+            //update fill and level quantities
+            order.fill(trade_quantity);
+            ask_order.fill(trade_quantity);
+            level.reduce_quantity(trade_quantity);
+
+            trades.push_back(Trade{order.id, ask_order.id, ask_price, trade_quantity, order.timestamp});
+        
+            // remove filled ask order
+            if (ask_order.is_filled()) {
+                level.pop_front();
+                order_map.erase(ask_order.id);
+            }
+
+            // remove empty price level
+            if (level.is_empty()) {
+                asks.erase(best_ask_iter);
+            }
+        }
+    }
+    else{
+        // match against the highest bids
+        while(!order.is_filled() && !bids.empty()) {
+            auto best_bid_iter = bids.begin();
+            uint32_t bid_price = best_bid_iter->first;
+
+            if (order.type == OrderType::Limit && order.price_cents > bid_price) {
+                break; // limit sell order cannot match with lower bid price
+            }
+
+            PriceLevel& level = best_bid_iter->second;
+            Order& bid_order = level.front();
+
+            uint32_t trade_quantity = min(order.open_quantity, bid_order.open_quantity);
+
+            //update fill and level quantities
+            order.fill(trade_quantity);
+            bid_order.fill(trade_quantity);
+            level.reduce_quantity(trade_quantity);
+
+            trades.push_back(Trade{bid_order.id, order.id, bid_price, trade_quantity, order.timestamp});
+        
+            // remove filled bid order
+            if (bid_order.is_filled()) {
+                level.pop_front();
+                order_map.erase(bid_order.id);
+            }
+
+            // remove empty price level
+            if (level.is_empty()) {
+                bids.erase(best_bid_iter);
+            }
+        }
+    }
+
+    // if the order is still open and it's a limit order, add it to the book
+    if (!order.is_filled() && order.type == OrderType::Limit) {
+        add_resting_order(order);
+    }
+
+    return trades;
+}
 
 bool OrderBook::add_resting_order(const Order& order) {
     if (order.is_filled() || order_map.find(order.id) != order_map.end()) {
@@ -95,5 +181,6 @@ void OrderBook::print_order_book() const {
         cout<< "Price: $" << fixed << setprecision(2) << level.get_price() / 100.0
             << ", Total Quantity: " << level.get_total_quantity()
             << ", Orders: " << level.get_order_count() << "\n";
+        cout<<defaultfloat;
     }
 }

@@ -3,7 +3,6 @@
 
 #include <list>
 #include <cstdint>
-#include <cstdlib>
 #include "Order.h"
 
 class PriceLevel{
@@ -13,8 +12,6 @@ private:
     std::list<Order> orders; //list of orders at this price level
 
 public:
-    PriceLevel() : price_cents(0), total_quantity(0) {}
-
     explicit PriceLevel(uint32_t price) : price_cents(price), total_quantity(0) {}
 
     //append order to the back of the list and return iterator
@@ -34,5 +31,8 @@ public:
 
     //access to the head of the order list for matching
     Order& front() { return orders.front(); }
+    
+    //remove the front order after it is filled
+    void pop_front() { orders.pop_front(); }
 };
 #endif
